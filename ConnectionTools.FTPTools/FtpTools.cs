@@ -21,8 +21,16 @@ public sealed class FtpTools : CTools
     {
     }
 
-    private FtpClient CreateFtpClient()
+    //FTP კლიენტის შემქმნელი ტესტებისთვის: იმიტირებული კლიენტი რეალური კავშირის ნაცვლად
+    internal Func<IFtpClient>? FtpClientFactory { get; init; }
+
+    private IFtpClient CreateFtpClient()
     {
+        if (FtpClientFactory is not null)
+        {
+            return FtpClientFactory();
+        }
+
         // ReSharper disable once DisposableConstructor
         return new FtpClient(HostName, Parameters.UserName, Parameters.Password, Port);
     }
@@ -32,7 +40,7 @@ public sealed class FtpTools : CTools
         try
         {
             // ReSharper disable once using
-            using FtpClient ftpClient = CreateFtpClient();
+            using IFtpClient ftpClient = CreateFtpClient();
             ftpClient.Config.ConnectTimeout *= 256;
             //ftpClient.Connect();
             MultiTryConnect(ftpClient);
@@ -80,7 +88,7 @@ public sealed class FtpTools : CTools
             }
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
 
             MultiTryConnect(ftp);
 
@@ -102,7 +110,7 @@ public sealed class FtpTools : CTools
             string remoteFilePath = GetRemotePath(afterRootPath, fileName);
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
 
             MultiTryConnect(ftp);
 
@@ -141,7 +149,7 @@ public sealed class FtpTools : CTools
             string remoteFilePath = GetRemotePath(afterRootPath, serverSideFileName);
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
             MultiTryConnect(ftp);
 
             // open a write-only stream to the file
@@ -208,7 +216,7 @@ public sealed class FtpTools : CTools
             }
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
             MultiTryConnect(ftp);
 
             // upload a file to an existing FTP directory
@@ -233,7 +241,7 @@ public sealed class FtpTools : CTools
         string remoteFilePath = GetRemotePath(afterRootPath, fileName);
 
         // ReSharper disable once using
-        using FtpClient conn = CreateFtpClient();
+        using IFtpClient conn = CreateFtpClient();
         MultiTryConnect(conn);
 
         // The last parameter forces FluentFTP to use LIST -a 
@@ -246,7 +254,7 @@ public sealed class FtpTools : CTools
         string remoteFolderPath = GetRemotePath(afterRootPath, dirName);
 
         // ReSharper disable once using
-        using FtpClient conn = CreateFtpClient();
+        using IFtpClient conn = CreateFtpClient();
         MultiTryConnect(conn);
 
         // The last parameter forces FluentFTP to use LIST -a 
@@ -280,6 +288,34 @@ public sealed class FtpTools : CTools
         ];
     }
 
+    //ერთი კავშირი და ერთი listing: ქვეფოლდერები და ფაილები ზომებით. ზომა listing-იდან აიღება — SIZE ბრძანება
+    //მხოლოდ მაშინ იგზავნება, როცა listing-მა ზომა ვერ მოგვცა. შეცდომა არ იყლაპება: ჩუმად დაბრუნებული ცარიელი სია
+    //გამომძახებლისთვის ფოლდერის გამოტოვებას ნიშნავდა
+    public override DirectoryEntries GetDirectoryEntries(string? afterRootPath)
+    {
+        string remotePath = GetRemotePath(afterRootPath);
+
+        // ReSharper disable once using
+        using IFtpClient conn = CreateFtpClient();
+        MultiTryConnect(conn);
+
+        List<string> folderNames = [];
+        List<MyFileInfo> files = [];
+        foreach (FtpListItem item in conn.GetListing(remotePath))
+        {
+            if (item.Type == FtpObjectType.Directory)
+            {
+                folderNames.Add(item.Name);
+            }
+            else if (item.Type == FtpObjectType.File)
+            {
+                files.Add(new MyFileInfo(item.Name, item.Size > 0 ? item.Size : conn.GetFileSize(item.FullName)));
+            }
+        }
+
+        return new DirectoryEntries(folderNames, files);
+    }
+
     private List<MyFileInfo> GetDirectoryDetails(string? afterRootPath, bool dirs, bool files, bool fullNames,
         bool logError, string? mask)
     {
@@ -290,7 +326,7 @@ public sealed class FtpTools : CTools
             string remotePath = GetRemotePath(afterRootPath);
 
             // ReSharper disable once using
-            using FtpClient conn = CreateFtpClient();
+            using IFtpClient conn = CreateFtpClient();
             MultiTryConnect(conn);
 
             // get listing of the files & folders in a specific folder
@@ -323,7 +359,7 @@ public sealed class FtpTools : CTools
             }
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
 
             MultiTryConnect(ftp);
 
@@ -345,7 +381,7 @@ public sealed class FtpTools : CTools
             string remoteDirName = GetRemotePath(afterRootPath, dirName);
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
 
             MultiTryConnect(ftp);
 
@@ -391,7 +427,7 @@ public sealed class FtpTools : CTools
             string remoteToFileName = GetRemotePath(afterRootPath, toFileName);
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
 
             MultiTryConnect(ftp);
 
@@ -413,7 +449,7 @@ public sealed class FtpTools : CTools
             string remoteFolderName = GetRemotePath(afterRootPath, dirName);
 
             // ReSharper disable once using
-            using FtpClient ftp = CreateFtpClient();
+            using IFtpClient ftp = CreateFtpClient();
 
             MultiTryConnect(ftp);
 

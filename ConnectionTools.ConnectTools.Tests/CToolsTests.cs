@@ -561,6 +561,38 @@ public sealed class CToolsTests
         Assert.False(result);
     }
 
+    [Fact]
+    public void GetDirectoryEntries_ByDefault_ReturnsEmptyListings()
+    {
+        // Arrange
+        TestCTools cTools = CreateCTools();
+
+        // Act
+        DirectoryEntries entries = cTools.GetDirectoryEntries("dir");
+
+        // Assert
+        Assert.Empty(entries.FolderNames);
+        Assert.Empty(entries.Files);
+    }
+
+    [Fact]
+    public void GetDirectoryEntries_ByDefault_CombinesFolderAndFileListingsWithErrorLogging()
+    {
+        // Arrange
+        var cTools = new RecordingCTools(CreateValidParameters(), _mockLogger.Object);
+
+        // Act
+        DirectoryEntries entries = cTools.GetDirectoryEntries("dir");
+
+        // Assert
+        Assert.Equal("sub", Assert.Single(entries.FolderNames));
+        MyFileInfo file = Assert.Single(entries.Files);
+        Assert.Equal("a.txt", file.FileName);
+        Assert.Equal(10, file.FileLength);
+        string[] expectedCalls = ["folders:dir::True:False", "files:dir::True:False"];
+        Assert.Equal(expectedCalls, cTools.Calls);
+    }
+
     // Test helper class to expose protected members for testing
     private sealed class TestCTools : CTools
     {

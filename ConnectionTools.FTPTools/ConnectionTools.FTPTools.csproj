@@ -10,4 +10,8 @@
     <ProjectReference Include="..\ConnectionTools.ConnectTools\ConnectionTools.ConnectTools.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ConnectionTools.FTPTools.Tests" />
+  </ItemGroup>
+
 </Project>

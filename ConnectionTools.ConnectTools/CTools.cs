@@ -60,6 +60,15 @@ public /*open*/ class CTools
         return [];
     }
 
+    //ფოლდერის შიგთავსი ერთი წაკითხვით: ქვეფოლდერები და ფაილები ზომებით.
+    //ნაგულისხმევად ორი არსებული მეთოდით იკრიბება; რეალიზაციამ, რომელსაც შეუძლია, ის ერთი წაკითხვით უნდა შეცვალოს
+    //და შეცდომა არ უნდა ჩაყლაპოს — ჩუმად დაბრუნებული არასრული სია გამომძახებლისთვის დაკარგულ ფაილებს ნიშნავს
+    public virtual DirectoryEntries GetDirectoryEntries(string? afterRootPath)
+    {
+        return new DirectoryEntries(GetSubdirectories(afterRootPath, null, true),
+            GetFilesWithInfo(afterRootPath, null, true));
+    }
+
     public virtual bool Delete(string? afterRootPath, string fileName)
     {
         return false;
