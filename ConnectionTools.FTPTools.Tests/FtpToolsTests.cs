@@ -108,6 +108,68 @@ public sealed class FtpToolsTests
     }
 
     [Fact]
+    public void CreateFtpClient_WithoutFactory_CreatesClientForConfiguredServer()
+    {
+        // Arrange
+        ConnectToolParameters parameters = ConnectToolParameters.Create("ftp://host:2121/root", "user", "pass")!;
+        var tools = new FtpTools(parameters, _logger);
+
+        // Act
+        using IFtpClient client = tools.CreateFtpClient();
+
+        // Assert
+        Assert.IsType<FtpClient>(client);
+        Assert.Equal("host", client.Host);
+        Assert.Equal(2121, client.Port);
+        Assert.Equal("user", client.Credentials.UserName);
+        Assert.Equal("pass", client.Credentials.Password);
+    }
+
+    [Fact]
+    public void CreateFtpClient_WithoutFactory_AllowsDoubleDotsInsideFileNames()
+    {
+        // Arrange
+        ConnectToolParameters parameters = ConnectToolParameters.Create("ftp://host:2121/root", "user", "pass")!;
+        var tools = new FtpTools(parameters, _logger);
+
+        // Act
+        using IFtpClient client = tools.CreateFtpClient();
+
+        // Assert
+        Assert.False(client.Config.SanitizeTraversal);
+    }
+
+    [Fact]
+    public void CreateFtpClient_WithFactory_ReturnsFactoryClient()
+    {
+        // Arrange
+        FtpTools tools = CreateTools();
+
+        // Act
+        IFtpClient client = tools.CreateFtpClient();
+
+        // Assert
+        Assert.Same(_ftpClient.Object, client);
+    }
+
+    [Fact]
+    public void DownloadFile_WhenFileNameContainsDoubleDot_DownloadsIt()
+    {
+        // Arrange
+        const string fileName = "Основы авиации Ефимова М.Г..pdf";
+        FtpTools tools = CreateTools();
+
+        // Act
+        bool result = tools.DownloadFile("EBooks/1. ავიაცია", fileName, LocalFolder, fileName + ".dwn");
+
+        // Assert
+        Assert.True(result);
+        _ftpClient.Verify(client => client.DownloadFile(Path.Combine(LocalFolder, fileName + ".dwn"),
+            "/root/EBooks/1. ავიაცია/" + fileName, It.IsAny<FtpLocalExists>(), It.IsAny<FtpVerify>(),
+            It.IsAny<Action<FtpProgress>>()), Times.Once);
+    }
+
+    [Fact]
     public void DownloadFile_WithLocalFileName_DownloadsRemoteFileToLocalName()
     {
         // Arrange

@@ -24,7 +24,7 @@ public sealed class FtpTools : CTools
     //FTP კლიენტის შემქმნელი ტესტებისთვის: იმიტირებული კლიენტი რეალური კავშირის ნაცვლად
     internal Func<IFtpClient>? FtpClientFactory { get; init; }
 
-    private IFtpClient CreateFtpClient()
+    internal IFtpClient CreateFtpClient()
     {
         if (FtpClientFactory is not null)
         {
@@ -32,7 +32,11 @@ public sealed class FtpTools : CTools
         }
 
         // ReSharper disable once DisposableConstructor
-        return new FtpClient(HostName, Parameters.UserName, Parameters.Password, Port);
+        var client = new FtpClient(HostName, Parameters.UserName, Parameters.Password, Port);
+        //FluentFTP ".."-ს სახელის შიგნითაც (მაგ. "М.Г..pdf") traversal-ად თვლის და ასეთ ფაილს ვერ ჩამოტვირთავს.
+        //გზები StartPath-ისა და სერვერის listing-ის სახელებისგან იკრიბება, ამიტომ ეს შემოწმება აქ საჭირო არ არის
+        client.Config.SanitizeTraversal = false;
+        return client;
     }
 
     public override bool CheckConnection()
