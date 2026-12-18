@@ -36,6 +36,11 @@ public sealed class FtpTools : CTools
         //FluentFTP ".."-ს სახელის შიგნითაც (მაგ. "М.Г..pdf") traversal-ად თვლის და ასეთ ფაილს ვერ ჩამოტვირთავს.
         //გზები StartPath-ისა და სერვერის listing-ის სახელებისგან იკრიბება, ამიტომ ეს შემოწმება აქ საჭირო არ არის
         client.Config.SanitizeTraversal = false;
+        //ასევე ";"-ს (და სხვა shell-ის გამყოფებს) სახელში "unix ბრძანებად" თვლის, მაგ. "ისტორიები;თემები.pdf".
+        //FTP-ში ბრძანებას მხოლოდ ახალი ხაზი ყოფს, ის კი SanitizeMultiline-ით ისევ მოწმდება
+        client.Config.SanitizeControlChars = false;
+        //"%"-ს სახელში (მაგ. "100%.txt", "a%20b.txt") URL-კოდირებად თვლის, FTP-ში კი ის ჩვეულებრივი სიმბოლოა
+        client.Config.SanitizeUrlEncoding = false;
         return client;
     }
 

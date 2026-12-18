@@ -7,6 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using ConnectionTools.ConnectTools;
 using FluentFTP;
+using FluentFTP.Exceptions;
+using FluentFTP.Helpers;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -137,6 +139,38 @@ public sealed class FtpToolsTests
 
         // Assert
         Assert.False(client.Config.SanitizeTraversal);
+    }
+
+    [Theory]
+    [InlineData("/root/EBooks/Texts/დავიწყებული ისტორიები;კათოლიკური და ებრაელი თემები ქუთაისში.pdf")]
+    [InlineData("/root/EBooks/Основы авиации Ефимова М.Г..pdf")]
+    [InlineData("/root/a & b | c.txt")]
+    [InlineData("/root/100% $(x) `y`.txt")]
+    [InlineData("/root/a%20b.txt")]
+    public void CreateFtpClient_WithoutFactory_SanitizerKeepsServerFileNames(string path)
+    {
+        // Arrange
+        ConnectToolParameters parameters = ConnectToolParameters.Create("ftp://host:2121/root", "user", "pass")!;
+        var tools = new FtpTools(parameters, _logger);
+        using var client = (FtpClient)tools.CreateFtpClient();
+
+        // Act
+        string sanitized = SanitizerModule.SanitizePath(client, path);
+
+        // Assert
+        Assert.Equal(path, sanitized);
+    }
+
+    [Fact]
+    public void CreateFtpClient_WithoutFactory_SanitizerStillRejectsNewLines()
+    {
+        // Arrange
+        ConnectToolParameters parameters = ConnectToolParameters.Create("ftp://host:2121/root", "user", "pass")!;
+        var tools = new FtpTools(parameters, _logger);
+        using var client = (FtpClient)tools.CreateFtpClient();
+
+        // Act, Assert
+        Assert.Throws<FtpSanitizeException>(() => SanitizerModule.SanitizePath(client, "/root/a.txt\r\nDELE b.txt"));
     }
 
     [Fact]
