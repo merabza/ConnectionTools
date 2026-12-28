@@ -26,7 +26,8 @@ public /*open*/ class CTools
         }
 
         HostName = uri.Host;
-        StartPath = uri.AbsolutePath;
+        //AbsolutePath %-კოდირებულია („წიგნი“, ჰარი), სერვერს კი ნამდვილი სახელი სჭირდება
+        StartPath = Uri.UnescapeDataString(uri.AbsolutePath);
         Port = uri.Port;
     }
 

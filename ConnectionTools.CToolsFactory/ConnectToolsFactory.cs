@@ -19,7 +19,7 @@ public static class ConnectToolsFactory
 
         return uri.Scheme.ToUpperInvariant() switch
         {
-            "FTP" => new FtpTools(parameters, logger, useConsole),
+            "FTP" or "FTPS" => new FtpTools(parameters, logger, useConsole),
             //"SSH" => new SshTools(parameters, logger),
             _ => null
         };

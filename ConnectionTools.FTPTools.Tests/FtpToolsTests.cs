@@ -173,6 +173,124 @@ public sealed class FtpToolsTests
         Assert.Throws<FtpSanitizeException>(() => SanitizerModule.SanitizePath(client, "/root/a.txt\r\nDELE b.txt"));
     }
 
+    [Theory]
+    [InlineData("ftp://host/root", 21, FtpEncryptionMode.None)]
+    [InlineData("ftps://host/root", 21, FtpEncryptionMode.Explicit)]
+    [InlineData("FTPS://host:2121/root", 2121, FtpEncryptionMode.Explicit)]
+    [InlineData("ftps://host:990/root", 990, FtpEncryptionMode.Implicit)]
+    public async Task CreateClients_ChooseEncryptionAndPortByAddress(string address, int port, FtpEncryptionMode mode)
+    {
+        // Arrange
+        ConnectToolParameters parameters = ConnectToolParameters.Create(address, "user", "pass")!;
+        var tools = new FtpTools(parameters, _logger);
+
+        // Act
+        using IFtpClient client = tools.CreateFtpClient();
+        await using IAsyncFtpClient asyncClient = tools.CreateAsyncFtpClient();
+
+        // Assert
+        Assert.Equal(("host", port, mode), (client.Host, client.Port, client.Config.EncryptionMode));
+        Assert.Equal(("host", port, mode), (asyncClient.Host, asyncClient.Port, asyncClient.Config.EncryptionMode));
+        Assert.Equal("pass", asyncClient.Credentials.Password);
+        Assert.False(asyncClient.Config.ValidateAnyCertificate);
+        Assert.False(asyncClient.Config.SanitizeTraversal);
+        Assert.False(asyncClient.Config.SanitizeControlChars);
+        Assert.False(asyncClient.Config.SanitizeUrlEncoding);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_DecodesStartPathAndOverwritesLocalFile()
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        Mock<IAsyncFtpClient> client = new();
+        client.Setup(c => c.DownloadFile(@"C:\local\x.part", "/წიგნი/a b/ქვე/ა.pdf", FtpLocalExists.Overwrite,
+            FtpVerify.None, null, cancellation.Token)).ReturnsAsync(FtpStatus.Success);
+        FtpTools tools = CreateAsyncTools(client, "ftp://host/წიგნი/a b");
+
+        // Act
+        await tools.DownloadFileAsync("ქვე", "ა.pdf", @"C:\local\x.part", cancellation.Token);
+
+        // Assert
+        client.VerifyAll();
+        client.Verify(c => c.Connect(It.IsAny<CancellationToken>()), Times.Once);
+        client.Verify(c => c.DisposeAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_WhenNotDownloaded_Throws()
+    {
+        // Arrange
+        Mock<IAsyncFtpClient> client = new();
+        client.Setup(c => c.DownloadFile(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<FtpLocalExists>(),
+                It.IsAny<FtpVerify>(), It.IsAny<IProgress<FtpProgress>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(FtpStatus.Failed);
+        FtpTools tools = CreateAsyncTools(client, "ftp://host/root");
+
+        // Act, Assert
+        var exception =
+            await Assert.ThrowsAsync<IOException>(() => tools.DownloadFileAsync(null, "a.pdf", @"C:\local\a.pdf"));
+        Assert.Contains("/root/a.pdf", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsync_WhenCancelled_StopsWithoutDownloading()
+    {
+        // Arrange
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        Mock<IAsyncFtpClient> client = new();
+        FtpTools tools = CreateAsyncTools(client, "ftp://host/root");
+
+        // Act, Assert
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            tools.DownloadFileAsync(null, "a.pdf", @"C:\local\a.pdf", cancellation.Token));
+        client.Verify(
+            c => c.DownloadFile(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<FtpLocalExists>(),
+                It.IsAny<FtpVerify>(), It.IsAny<IProgress<FtpProgress>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetDirectoryEntriesAsync_RetriesConnectAndReadsFoldersAndSizes()
+    {
+        // Arrange
+        Mock<IAsyncFtpClient> client = new();
+        client.SetupSequence(c => c.Connect(It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("reset"))
+            .Returns(Task.CompletedTask);
+        client.Setup(c => c.GetListing("/root/ქვე", It.IsAny<CancellationToken>())).ReturnsAsync([
+            Item("sub", FtpObjectType.Directory, 0), Item("a.pdf", FtpObjectType.File, 10),
+            Item("b.pdf", FtpObjectType.File, 0), Item("link", FtpObjectType.Link, 0)
+        ]);
+        client.Setup(c => c.GetFileSize("/root/b.pdf", -1, It.IsAny<CancellationToken>())).ReturnsAsync(7);
+        FtpTools tools = CreateAsyncTools(client, "ftp://host/root");
+
+        // Act
+        DirectoryEntries entries = await tools.GetDirectoryEntriesAsync("ქვე");
+
+        // Assert
+        Assert.Equal(["sub"], entries.FolderNames);
+        Assert.Equal([("a.pdf", 10L), ("b.pdf", 7L)], entries.Files.Select(f => (f.FileName, f.FileLength)));
+    }
+
+    [Fact]
+    public async Task GetDirectoryEntriesAsync_WhenListingFails_Throws()
+    {
+        // Arrange
+        Mock<IAsyncFtpClient> client = new();
+        client.Setup(c => c.GetListing("/root", It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new FtpCommandException("550", "denied"));
+        FtpTools tools = CreateAsyncTools(client, "ftp://host/root");
+
+        // Act, Assert
+        await Assert.ThrowsAsync<FtpCommandException>(() => tools.GetDirectoryEntriesAsync(null));
+    }
+
+    private FtpTools CreateAsyncTools(Mock<IAsyncFtpClient> client, string address)
+    {
+        ConnectToolParameters parameters = ConnectToolParameters.Create(address, "user", "pass")!;
+        return new FtpTools(parameters, _logger) { AsyncFtpClientFactory = () => client.Object };
+    }
+
     [Fact]
     public void CreateFtpClient_WithFactory_ReturnsFactoryClient()
     {

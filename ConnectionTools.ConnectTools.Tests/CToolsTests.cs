@@ -72,6 +72,19 @@ public sealed class CToolsTests
     }
 
     [Fact]
+    public void Constructor_WithNonAsciiPath_DecodesStartPath()
+    {
+        // Arrange
+        ConnectToolParameters parameters = CreateValidParameters("ftp://test.com/წიგნი/a b%20c");
+
+        // Act
+        TestCTools cTools = CreateCTools(parameters);
+
+        // Assert
+        Assert.Equal("/წიგნი/a b c", cTools.GetStartPath());
+    }
+
+    [Fact]
     public void Constructor_WithHttpsUrl_ParsesCorrectly()
     {
         // Arrange

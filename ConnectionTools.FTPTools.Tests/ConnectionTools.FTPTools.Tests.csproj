@@ -18,6 +18,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\ConnectionTools.CToolsFactory\ConnectionTools.CToolsFactory.csproj" />
         <ProjectReference Include="..\ConnectionTools.FTPTools\ConnectionTools.FTPTools.csproj" />
     </ItemGroup>
 

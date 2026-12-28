@@ -14,8 +14,15 @@ using SystemTools.SystemToolsShared;
 
 namespace ConnectionTools.FTPTools;
 
+//ftp:// — დაუშიფრავი კავშირი. ftps:// — TLS: 990 პორტზე კავშირი თავიდანვე დაშიფრულია (implicit), სხვა პორტზე
+//(ნაგულისხმევად 21) დაშიფვრა AUTH TLS ბრძანებით იწყება (explicit). სერვერის სერტიფიკატი მოწმდება: არასანდო
+//სერტიფიკატით კავშირი არ მყარდება
 public sealed class FtpTools : CTools
 {
+    private const string FtpsScheme = "ftps";
+    private const int DefaultFtpPort = 21;
+    private const int ImplicitFtpsPort = 990;
+
     public FtpTools(ConnectToolParameters parameters, ILogger logger, bool useConsole = false) : base(parameters,
         logger, useConsole)
     {
@@ -23,6 +30,12 @@ public sealed class FtpTools : CTools
 
     //FTP კლიენტის შემქმნელი ტესტებისთვის: იმიტირებული კლიენტი რეალური კავშირის ნაცვლად
     internal Func<IFtpClient>? FtpClientFactory { get; init; }
+
+    //იგივე ასინქრონული მეთოდებისთვის
+    internal Func<IAsyncFtpClient>? AsyncFtpClientFactory { get; init; }
+
+    //ftps:// მისამართს ნაგულისხმევი პორტი არ აქვს (Uri.Port = -1)
+    private int ServerPort => Port > 0 ? Port : DefaultFtpPort;
 
     internal IFtpClient CreateFtpClient()
     {
@@ -32,16 +45,42 @@ public sealed class FtpTools : CTools
         }
 
         // ReSharper disable once DisposableConstructor
-        var client = new FtpClient(HostName, Parameters.UserName, Parameters.Password, Port);
+        var client = new FtpClient(HostName, Parameters.UserName, Parameters.Password, ServerPort);
+        Configure(client.Config);
+        return client;
+    }
+
+    internal IAsyncFtpClient CreateAsyncFtpClient()
+    {
+        if (AsyncFtpClientFactory is not null)
+        {
+            return AsyncFtpClientFactory();
+        }
+
+        // ReSharper disable once DisposableConstructor
+        var client = new AsyncFtpClient(HostName, Parameters.UserName, Parameters.Password, ServerPort);
+        Configure(client.Config);
+        return client;
+    }
+
+    private void Configure(FtpConfig config)
+    {
+        if (Parameters.SiteRootAddress.StartsWith(FtpsScheme + Uri.SchemeDelimiter,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            config.EncryptionMode = ServerPort == ImplicitFtpsPort
+                ? FtpEncryptionMode.Implicit
+                : FtpEncryptionMode.Explicit;
+        }
+
         //FluentFTP ".."-ს სახელის შიგნითაც (მაგ. "М.Г..pdf") traversal-ად თვლის და ასეთ ფაილს ვერ ჩამოტვირთავს.
         //გზები StartPath-ისა და სერვერის listing-ის სახელებისგან იკრიბება, ამიტომ ეს შემოწმება აქ საჭირო არ არის
-        client.Config.SanitizeTraversal = false;
+        config.SanitizeTraversal = false;
         //ასევე ";"-ს (და სხვა shell-ის გამყოფებს) სახელში "unix ბრძანებად" თვლის, მაგ. "ისტორიები;თემები.pdf".
         //FTP-ში ბრძანებას მხოლოდ ახალი ხაზი ყოფს, ის კი SanitizeMultiline-ით ისევ მოწმდება
-        client.Config.SanitizeControlChars = false;
+        config.SanitizeControlChars = false;
         //"%"-ს სახელში (მაგ. "100%.txt", "a%20b.txt") URL-კოდირებად თვლის, FTP-ში კი ის ჩვეულებრივი სიმბოლოა
-        client.Config.SanitizeUrlEncoding = false;
-        return client;
+        config.SanitizeUrlEncoding = false;
     }
 
     public override bool CheckConnection()
@@ -65,7 +104,17 @@ public sealed class FtpTools : CTools
 
     private void MultiTryConnect(IFtpClient ftpClient)
     {
-        ResiliencePipeline pipeline = new ResiliencePipelineBuilder().AddRetry(new RetryStrategyOptions
+        CreateConnectPipeline().Execute(ftpClient.Connect);
+    }
+
+    private async Task MultiTryConnectAsync(IAsyncFtpClient ftpClient, CancellationToken cancellationToken)
+    {
+        await CreateConnectPipeline().ExecuteAsync(async token => await ftpClient.Connect(token), cancellationToken);
+    }
+
+    private ResiliencePipeline CreateConnectPipeline()
+    {
+        return new ResiliencePipelineBuilder().AddRetry(new RetryStrategyOptions
         {
             MaxRetryAttempts = 3,
             BackoffType = DelayBackoffType.Linear,
@@ -79,8 +128,24 @@ public sealed class FtpTools : CTools
                 return default;
             }
         }).Build();
+    }
 
-        pipeline.Execute(ftpClient.Connect);
+    //DownloadFile-ის ასინქრონული ვარიანტი: შეწყვეტას ემორჩილება და შეცდომას არ ყლაპავს — მიზეზი გამომძახებელს
+    //გამონაკლისით მიდის. localFilePath — სრული გზა; იქ უკვე არსებული ფაილი თავიდან იწერება
+    public async Task DownloadFileAsync(string? afterRootPath, string fileName, string localFilePath,
+        CancellationToken cancellationToken = default)
+    {
+        string source = GetRemotePath(afterRootPath, fileName);
+
+        // ReSharper disable once using
+        await using IAsyncFtpClient ftp = CreateAsyncFtpClient();
+        await MultiTryConnectAsync(ftp, cancellationToken);
+        FtpStatus status = await ftp.DownloadFile(localFilePath, source, FtpLocalExists.Overwrite, FtpVerify.None,
+            null, cancellationToken);
+        if (status != FtpStatus.Success)
+        {
+            throw new IOException($"File did not Downloaded: {source}");
+        }
     }
 
     public override bool DownloadFile(string? afterRootPath, string fileName, string folderToDownload,
@@ -319,6 +384,34 @@ public sealed class FtpTools : CTools
             else if (item.Type == FtpObjectType.File)
             {
                 files.Add(new MyFileInfo(item.Name, item.Size > 0 ? item.Size : conn.GetFileSize(item.FullName)));
+            }
+        }
+
+        return new DirectoryEntries(folderNames, files);
+    }
+
+    //GetDirectoryEntries-ის ასინქრონული ვარიანტი; შეცდომას ესეც არ ყლაპავს
+    public async Task<DirectoryEntries> GetDirectoryEntriesAsync(string? afterRootPath,
+        CancellationToken cancellationToken = default)
+    {
+        string remotePath = GetRemotePath(afterRootPath);
+
+        // ReSharper disable once using
+        await using IAsyncFtpClient conn = CreateAsyncFtpClient();
+        await MultiTryConnectAsync(conn, cancellationToken);
+
+        List<string> folderNames = [];
+        List<MyFileInfo> files = [];
+        foreach (FtpListItem item in await conn.GetListing(remotePath, cancellationToken))
+        {
+            if (item.Type == FtpObjectType.Directory)
+            {
+                folderNames.Add(item.Name);
+            }
+            else if (item.Type == FtpObjectType.File)
+            {
+                files.Add(new MyFileInfo(item.Name,
+                    item.Size > 0 ? item.Size : await conn.GetFileSize(item.FullName, -1, cancellationToken)));
             }
         }
 
